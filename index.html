@@ -1,0 +1,878 @@
+!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<title>SmartBus – Live Transit App</title>
+<meta name="description" content="Track buses live, book tickets, and travel smart across Kerala with SmartBus."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0e1a;--surface:rgba(255,255,255,0.05);--surface2:rgba(255,255,255,0.08);
+  --border:rgba(255,255,255,0.10);--text:#e8eaf0;--muted:#8892a4;
+  --accent:#6c63ff;--accent2:#00d4ff;--green:#34d399;--orange:#fb923c;--red:#f87171;
+  --nav-h:68px;--header-h:56px;
+}
+html,body{height:100%;overflow:hidden}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+
+/* BG ORBS */
+.orbs{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.orb{position:absolute;border-radius:50%;filter:blur(80px);opacity:.35}
+.orb1{width:400px;height:400px;background:radial-gradient(#6c63ff,transparent);top:-100px;left:-100px;animation:drift1 18s ease-in-out infinite alternate}
+.orb2{width:350px;height:350px;background:radial-gradient(#00d4ff,transparent);bottom:-80px;right:-80px;animation:drift2 22s ease-in-out infinite alternate}
+.orb3{width:250px;height:250px;background:radial-gradient(#f87171,transparent);top:50%;left:50%;transform:translate(-50%,-50%);animation:drift3 15s ease-in-out infinite alternate}
+@keyframes drift1{to{transform:translate(60px,40px)}}
+@keyframes drift2{to{transform:translate(-50px,-30px)}}
+@keyframes drift3{to{transform:translate(30px,-40px)}}
+
+/* HEADER */
+header{position:fixed;top:0;left:0;right:0;z-index:100;height:var(--header-h);background:rgba(10,14,26,.85);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;justify-content:space-between}
+.logo{display:flex;align-items:center;gap:8px;font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.2rem}
+.logo-accent{color:var(--accent2)}
+.hdr-right{display:flex;align-items:center;gap:10px}
+.live-chip{display:flex;align-items:center;gap:6px;background:rgba(52,211,153,.15);border:1px solid rgba(52,211,153,.3);border-radius:20px;padding:4px 10px;font-size:.72rem;font-weight:600;color:var(--green)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.5s ease infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.3)}}
+.clock{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* SCREENS */
+.screens-wrap{flex:1;overflow:hidden;position:relative;margin-top:var(--header-h);margin-bottom:var(--nav-h)}
+.screen{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;display:none;padding:14px 12px 20px;z-index:1}
+.screen.active{display:block}
+.screen::-webkit-scrollbar{width:3px}
+.screen::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* CARDS */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:12px;backdrop-filter:blur(12px)}
+.card-h3{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:14px}
+
+/* HERO */
+.route-hero{background:linear-gradient(135deg,rgba(108,99,255,.25),rgba(0,212,255,.15));border:1px solid rgba(108,99,255,.3);border-radius:20px;padding:20px 16px;margin-bottom:12px;display:flex;justify-content:space-around;align-items:center}
+.ep-label{font-size:.65rem;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.ep-city{font-size:1.5rem;font-weight:800;font-family:'Space Grotesk',sans-serif}
+.route-mid{display:flex;flex-direction:column;align-items:center;gap:4px}
+.route-bus{font-size:1.8rem;animation:sway 3s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:translateX(-4px)}50%{transform:translateX(4px)}}
+.route-line{width:70px;height:2px;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:2px}
+.route-tag{font-size:.7rem;font-weight:700;background:rgba(108,99,255,.3);border:1px solid var(--accent);border-radius:20px;padding:2px 10px;color:var(--accent2)}
+
+/* STAT STRIP */
+.stat-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat-chip{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 8px;text-align:center;backdrop-filter:blur(10px)}
+.stat-val{display:block;font-size:1.1rem;font-weight:800;font-family:'Space Grotesk',sans-serif;color:var(--accent2)}
+.stat-lbl{display:block;font-size:.62rem;color:var(--muted);margin-top:2px;text-transform:uppercase;letter-spacing:.05em}
+
+/* SECTION TITLES */
+.sec-row{display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px}
+.sec-h2{font-size:.9rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.sec-badge{font-size:.6rem;font-weight:700;background:rgba(108,99,255,.2);border:1px solid rgba(108,99,255,.3);border-radius:20px;padding:3px 10px;color:var(--accent)}
+
+/* BUS LIST */
+.bus-row{display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;margin-bottom:8px;cursor:pointer;transition:all .2s}
+.bus-row:hover,.bus-row.active{background:var(--surface2);border-color:rgba(108,99,255,.4)}
+.bus-row-l{display:flex;align-items:center;gap:10px}
+.bus-badge{font-size:.72rem;font-weight:800;padding:6px 10px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;min-width:40px;text-align:center}
+.bus-badge.orange{background:linear-gradient(135deg,#fb923c,#fbbf24)}
+.bus-badge.purple{background:linear-gradient(135deg,#a855f7,#ec4899)}
+.bus-name{font-size:.85rem;font-weight:600}
+.bus-sub{font-size:.7rem;color:var(--muted)}
+.eta-chip{font-size:.72rem;font-weight:700;padding:5px 10px;border-radius:20px;background:rgba(52,211,153,.15);border:1px solid rgba(52,211,153,.3);color:var(--green)}
+
+/* STOP TRACK */
+.stop-scroll{overflow-x:auto;padding-bottom:4px;margin-bottom:12px}
+.stop-scroll::-webkit-scrollbar{height:3px}
+.stop-scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.stop-track{display:flex;align-items:center;gap:0;min-width:max-content;padding:12px 4px}
+.stop-node{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
+.stop-node-circle{width:28px;height:28px;border-radius:50%;border:2px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;font-size:.65rem;font-weight:700;transition:all .3s}
+.stop-node.done .stop-node-circle{background:var(--green);border-color:var(--green);color:#000}
+.stop-node.current .stop-node-circle{background:var(--accent2);border-color:var(--accent2);color:#000;box-shadow:0 0 12px var(--accent2);animation:pulse 1.5s infinite}
+.stop-node-name{font-size:.55rem;color:var(--muted);max-width:60px;text-align:center;line-height:1.2}
+.stop-line{width:30px;height:2px;background:var(--border);margin-bottom:20px}
+.stop-line.done{background:var(--green)}
+
+/* ALERT CARD */
+.alert-card{display:flex;align-items:flex-start;gap:12px;background:rgba(251,146,60,.08);border:1px solid rgba(251,146,60,.25);border-radius:14px;padding:14px;margin-bottom:8px}
+.alert-card.info{background:rgba(0,212,255,.08);border-color:rgba(0,212,255,.25)}
+.alert-icon{font-size:1.2rem;margin-top:1px}
+.alert-title{font-size:.82rem;font-weight:700;margin-bottom:2px}
+.alert-body{font-size:.72rem;color:var(--muted);line-height:1.4}
+
+/* MAP */
+#map{width:100%;height:52vh;border-radius:20px;overflow:hidden;border:1px solid var(--border);margin-bottom:12px;z-index:1}
+.leaflet-container{background:#1a1f35}
+
+/* TRACK PANEL */
+.track-panel{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:16px;backdrop-filter:blur(12px)}
+.track-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.track-bus-name{font-size:.9rem;font-weight:700}
+.track-bus-sub{font-size:.72rem;color:var(--muted);margin-top:2px}
+.track-bus-id{display:flex;align-items:center;gap:10px}
+.track-stats{display:flex;gap:8px;margin-bottom:14px}
+.t-stat{flex:1;text-align:center;padding:10px 6px;background:rgba(255,255,255,.04);border-radius:12px;border:1px solid var(--border)}
+.t-val{display:block;font-size:1rem;font-weight:800;font-family:'Space Grotesk',sans-serif;color:var(--accent2)}
+.t-lbl{display:block;font-size:.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+.track-actions{display:flex;gap:8px}
+
+/* BUTTONS */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:11px 18px;border-radius:12px;border:none;cursor:pointer;font-size:.82rem;font-weight:700;font-family:'Inter',sans-serif;transition:all .2s}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+.btn-primary:hover{opacity:.85;transform:translateY(-1px)}
+.btn-ghost{background:var(--surface2);border:1px solid var(--border);color:var(--text)}
+.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.btn-full{width:100%}
+.btn-danger{background:linear-gradient(135deg,#ef4444,#f97316);color:#fff}
+
+/* TABS */
+.tab-bar{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:4px;gap:4px;margin-bottom:12px}
+.tab{flex:1;padding:9px;border:none;border-radius:10px;background:transparent;color:var(--muted);font-size:.8rem;font-weight:600;cursor:pointer;transition:all .2s;font-family:'Inter',sans-serif}
+.tab.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+
+/* TICKET FORM */
+.form-field{margin-bottom:10px}
+.form-field label{display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
+.form-field select{width:100%;background:rgba(255,255,255,.06);border:1px solid var(--border);border-radius:10px;padding:10px 12px;color:var(--text);font-size:.85rem;font-family:'Inter',sans-serif;appearance:none;cursor:pointer}
+.form-field select:focus{outline:none;border-color:var(--accent)}
+.swap-row{text-align:center;margin:4px 0}
+.swap-btn{background:rgba(108,99,255,.2);border:1px solid rgba(108,99,255,.3);border-radius:10px;padding:7px 16px;color:var(--accent2);font-size:.78rem;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif}
+.fare-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.fare-big{font-size:2rem;font-weight:800;font-family:'Space Grotesk',sans-serif;color:var(--accent2)}
+.fare-lbl{font-size:.7rem;color:var(--muted);margin-bottom:2px}
+.qty-ctrl{display:flex;align-items:center;gap:8px}
+.qty-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.qty-val{font-size:1.1rem;font-weight:700;min-width:20px;text-align:center}
+.total-bar{display:flex;justify-content:space-between;align-items:center;padding:12px;background:rgba(108,99,255,.12);border:1px solid rgba(108,99,255,.25);border-radius:12px;margin:10px 0}
+.total-val{font-size:1.1rem;font-weight:800;color:var(--accent2)}
+.pay-methods{display:flex;gap:8px;margin-bottom:14px}
+.pay-method{flex:1;padding:10px;text-align:center;border-radius:12px;border:1px solid var(--border);background:var(--surface2);cursor:pointer;font-size:.78rem;font-weight:600;transition:all .2s}
+.pay-method.active{border-color:var(--accent);background:rgba(108,99,255,.2);color:var(--accent2)}
+
+/* QR RESULT */
+.qr-result{text-align:center;padding:24px}
+.qr-success{font-size:2.5rem;margin-bottom:8px}
+.qr-title{font-size:1.1rem;font-weight:800;margin-bottom:4px}
+.qr-id{font-size:.72rem;color:var(--muted);margin-bottom:14px}
+canvas#qr-canvas{border-radius:12px;display:block;margin:0 auto 12px}
+.qr-meta{font-size:.72rem;color:var(--muted);line-height:1.8}
+
+/* MY TICKETS */
+.ticket-card{background:linear-gradient(135deg,rgba(108,99,255,.2),rgba(0,212,255,.1));border:1px solid rgba(108,99,255,.3);border-radius:16px;padding:16px;margin-bottom:10px}
+.tkt-route{font-size:1rem;font-weight:700;margin-bottom:4px}
+.tkt-meta{font-size:.72rem;color:var(--muted)}
+.tkt-badge{display:inline-block;margin-top:8px;font-size:.65rem;font-weight:700;padding:3px 10px;border-radius:20px;background:rgba(52,211,153,.2);border:1px solid rgba(52,211,153,.4);color:var(--green)}
+
+/* EMPTY STATE */
+.empty{text-align:center;padding:40px 20px}
+.empty-icon{font-size:3rem;margin-bottom:12px;opacity:.5}
+.empty-text{color:var(--muted);font-size:.85rem;margin-bottom:16px}
+
+/* PROFILE */
+.profile-hero{text-align:center;padding:24px 16px;margin-bottom:12px}
+.avatar{width:72px;height:72px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:800;margin:0 auto 12px;color:#fff}
+.profile-name{font-size:1.2rem;font-weight:800;font-family:'Space Grotesk',sans-serif}
+.profile-id{font-size:.72rem;color:var(--muted);margin:2px 0 8px}
+.pass-chip{display:inline-block;font-size:.72rem;font-weight:700;padding:5px 14px;border-radius:20px;background:rgba(52,211,153,.15);border:1px solid rgba(52,211,153,.35);color:var(--green)}
+.green-card{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,rgba(52,211,153,.15),rgba(16,185,129,.1));border:1px solid rgba(52,211,153,.3);border-radius:16px;padding:16px;margin-bottom:12px}
+.green-score{font-size:1.8rem;font-weight:800;font-family:'Space Grotesk',sans-serif;color:var(--green)}
+.green-lbl{font-size:.7rem;color:var(--muted)}
+.green-ring{position:relative;width:70px;height:70px}
+.green-ring svg{transform:rotate(-90deg)}
+.ring-pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;color:var(--green)}
+.p-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.p-stat{text-align:center;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 8px}
+.p-num{display:block;font-size:1.2rem;font-weight:800;font-family:'Space Grotesk',sans-serif;color:var(--accent2)}
+.p-lbl{display:block;font-size:.65rem;color:var(--muted);margin-top:2px}
+.pass-bar-wrap{height:6px;background:rgba(255,255,255,.08);border-radius:3px;margin-top:10px;overflow:hidden}
+.pass-bar{height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.pref-row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);font-size:.85rem}
+.pref-row:last-child{border-bottom:none;padding-bottom:0}
+.toggle{width:40px;height:22px;border-radius:11px;background:rgba(255,255,255,.1);border:1px solid var(--border);position:relative;cursor:pointer;transition:background .3s}
+.toggle.on{background:var(--green);border-color:var(--green)}
+.toggle::after{content:'';position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .3s}
+.toggle.on::after{left:20px}
+.pass-detail-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:.82rem}
+.pass-detail-row:last-child{border-bottom:none}
+.pass-dlbl{color:var(--muted)}
+.trip-row{padding:10px 0;border-bottom:1px solid var(--border);font-size:.82rem}
+.trip-row:last-child{border-bottom:none}
+.trip-route{font-weight:600;margin-bottom:2px}
+.trip-meta{color:var(--muted);font-size:.72rem}
+
+/* BOTTOM NAV */
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:100;height:var(--nav-h);background:rgba(10,14,26,.9);backdrop-filter:blur(20px);border-top:1px solid var(--border);display:flex}
+.nav-btn{flex:1;background:none;border:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;font-family:'Inter',sans-serif;transition:color .2s;padding:0}
+.nav-btn.active{color:var(--accent2)}
+.nav-icon{font-size:1.3rem;transition:transform .2s}
+.nav-btn.active .nav-icon{transform:translateY(-2px)}
+.nav-lbl{font-size:.6rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+
+/* SOS OVERLAY */
+.sos-overlay{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.8);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center}
+.sos-modal{background:rgba(15,10,30,.95);border:1px solid rgba(248,113,113,.4);border-radius:24px;padding:32px 24px;text-align:center;max-width:320px;position:relative}
+.sos-pulse{position:absolute;inset:-20px;border-radius:inherit;background:rgba(248,113,113,.1);animation:sosPulse 1.2s ease-in-out infinite}
+@keyframes sosPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(1.04)}}
+.sos-emoji{font-size:3rem;margin-bottom:12px}
+.sos-modal h2{font-size:1.3rem;margin-bottom:8px}
+.sos-modal p{font-size:.82rem;color:var(--muted);margin-bottom:16px}
+.sos-info{background:rgba(248,113,113,.1);border-radius:12px;padding:12px;font-size:.78rem;margin-bottom:16px;line-height:2}
+
+/* TOAST */
+.toast{position:fixed;bottom:calc(var(--nav-h) + 12px);left:50%;transform:translateX(-50%) translateY(100px);background:rgba(52,211,153,.15);border:1px solid rgba(52,211,153,.4);border-radius:12px;padding:10px 20px;font-size:.82rem;font-weight:600;color:var(--green);z-index:500;transition:transform .35s cubic-bezier(.34,1.56,.64,1);pointer-events:none;white-space:nowrap}
+.toast.show{transform:translateX(-50%) translateY(0)}
+
+.mt-10{margin-top:10px} .gap-8{gap:8px}
+
+/* STOP MANAGER */
+.stop-mgr-wrap{margin-top:4px}
+.stop-mgr-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.stop-input{flex:1;background:rgba(255,255,255,.06);border:1px solid var(--border);border-radius:10px;padding:9px 12px;color:var(--text);font-size:.8rem;font-family:'Inter',sans-serif;outline:none}
+.stop-input:focus{border-color:var(--accent)}
+.add-hint{font-size:.72rem;color:var(--accent2);background:rgba(0,212,255,.08);border:1px solid rgba(0,212,255,.2);border-radius:10px;padding:8px 12px;margin-bottom:8px;animation:pulse 1.5s infinite}
+.custom-stop-list{max-height:130px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.custom-stop-list::-webkit-scrollbar{width:3px}
+.custom-stop-list::-webkit-scrollbar-thumb{background:var(--border)}
+.cstop-row{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:10px;font-size:.78rem}
+.cstop-name{font-weight:600;flex:1}
+.cstop-coords{font-size:.62rem;color:var(--muted);margin:0 8px}
+.cstop-btns{display:flex;gap:4px}
+.cstop-btn{background:transparent;border:none;color:var(--muted);cursor:pointer;font-size:.8rem;padding:2px 4px;border-radius:6px;transition:color .2s}
+.cstop-btn:hover{color:var(--text)}
+.cstop-btn.del:hover{color:var(--red)}
+</style>
+</head>
+<body>
+
+<!-- BG ORBS -->
+<div class="orbs" aria-hidden="true">
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">🚌 Smart<span class="logo-accent">Bus</span></div>
+  <div class="hdr-right">
+    <div class="live-chip"><span class="live-dot"></span>LIVE</div>
+    <div class="clock" id="clock">--:--</div>
+  </div>
+</header>
+
+<!-- SCREENS -->
+<div class="screens-wrap">
+
+  <!-- HOME -->
+  <main id="screen-home" class="screen active" aria-label="Home">
+    <div class="route-hero">
+      <div><div class="ep-label">From</div><div class="ep-city">Palakkad</div></div>
+      <div class="route-mid">
+        <div class="route-bus">🚌</div>
+        <div class="route-line"></div>
+        <div class="route-tag">47B</div>
+      </div>
+      <div><div class="ep-label">To</div><div class="ep-city">Thrissur</div></div>
+    </div>
+
+    <div class="stat-strip">
+      <div class="stat-chip"><span class="stat-val" id="h-eta">5</span><span class="stat-lbl">Mins Away</span></div>
+      <div class="stat-chip"><span class="stat-val" id="h-stops">3</span><span class="stat-lbl">Stops Left</span></div>
+      <div class="stat-chip"><span class="stat-val" id="h-crowd">Med</span><span class="stat-lbl">Crowd</span></div>
+      <div class="stat-chip"><span class="stat-val">₹25</span><span class="stat-lbl">Fare</span></div>
+    </div>
+
+    <div class="sec-row">
+      <span class="sec-h2">Upcoming Buses</span>
+      <span class="sec-badge">PKD → TCR</span>
+    </div>
+    <div class="bus-row active">
+      <div class="bus-row-l"><div class="bus-badge">47B</div><div><div class="bus-name">Express Via Ottappalam</div><div class="bus-sub">Palakkad → Thrissur · 2h 10m</div></div></div>
+      <div class="eta-chip">5 min</div>
+    </div>
+    <div class="bus-row">
+      <div class="bus-row-l"><div class="bus-badge purple">88A</div><div><div class="bus-name">Super Fast Direct</div><div class="bus-sub">Palakkad → Thrissur · 1h 45m</div></div></div>
+      <div class="eta-chip">22 min</div>
+    </div>
+    <div class="bus-row">
+      <div class="bus-row-l"><div class="bus-badge orange">12C</div><div><div class="bus-name">Local All Stops</div><div class="bus-sub">Palakkad → Thrissur · 3h 00m</div></div></div>
+      <div class="eta-chip">35 min</div>
+    </div>
+
+    <div class="sec-row mt-10"><span class="sec-h2">Bus #47B Stops</span></div>
+    <div class="stop-scroll"><div class="stop-track" id="stop-track"></div></div>
+
+    <div class="sec-row mt-10"><span class="sec-h2">Alerts & Notices</span></div>
+    <div class="alert-card">
+      <span class="alert-icon">⚠️</span>
+      <div><div class="alert-title">Minor delay on route 88A</div><div class="alert-body">Heavy traffic near Shoranur Junction. Expect +10 min delay.</div></div>
+    </div>
+    <div class="alert-card info">
+      <span class="alert-icon">ℹ️</span>
+      <div><div class="alert-title">New route: PKD → Coimbatore</div><div class="alert-body">Starting April 1st from 6:00 AM daily. Book in advance!</div></div>
+    </div>
+  </main>
+
+  <!-- TRACK -->
+  <main id="screen-track" class="screen" aria-label="Track">
+    <div id="map" aria-label="Live bus map"></div>
+    <div class="track-panel">
+      <div class="track-hdr">
+        <div class="track-bus-id">
+          <div class="bus-badge">47B</div>
+          <div><div class="track-bus-name">Express Via Ottappalam</div><div class="track-bus-sub" id="track-status">🟢 Running · On Time</div></div>
+        </div>
+        <div class="live-chip"><span class="live-dot"></span>GPS</div>
+      </div>
+      <div class="track-stats">
+        <div class="t-stat"><span class="t-val" id="t-speed">32</span><span class="t-lbl">km/h</span></div>
+        <div class="t-stat"><span class="t-val" id="t-next" style="font-size:.78rem">Ottappalam</span><span class="t-lbl">Next Stop</span></div>
+        <div class="t-stat"><span class="t-val" id="t-crowd">Med</span><span class="t-lbl">Crowd</span></div>
+        <div class="t-stat"><span class="t-val" id="t-eta">5</span><span class="t-lbl">min ETA</span></div>
+      </div>
+      <div class="track-actions">
+        <button class="btn btn-primary" style="flex:1" id="auto-btn" onclick="toggleAutoMove()">⏸ Pause Auto</button>
+        <button class="btn btn-danger" onclick="showSOS()">🚨 SOS</button>
+      </div>
+
+      <!-- ── STOP MANAGER ───────────────────────────── -->
+      <div class="stop-mgr-wrap">
+        <div class="card-h3" style="margin-top:14px">📍 Custom Stops</div>
+        <div class="stop-mgr-row">
+          <input type="text" id="stop-name-input" class="stop-input" placeholder="Stop name…" />
+          <button class="btn btn-ghost" id="add-stop-btn" onclick="enableAddMode()">➕ Add</button>
+          <button class="btn btn-ghost" onclick="saveCustomStops()">💾</button>
+        </div>
+        <div id="add-mode-hint" class="add-hint" style="display:none">👆 Tap on the map to place the stop</div>
+        <div class="custom-stop-list" id="custom-stop-list"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- TICKET -->
+  <main id="screen-ticket" class="screen" aria-label="Ticket">
+    <div class="tab-bar">
+      <button class="tab active" id="tab-book" onclick="switchTab('book')">Book Ticket</button>
+      <button class="tab" id="tab-mine" onclick="switchTab('mine')">My Tickets</button>
+    </div>
+
+    <div id="panel-book">
+      <div class="card">
+        <div class="card-h3">🗺️ Route</div>
+        <div class="form-field"><label for="from-city">From</label>
+          <select id="from-city" onchange="calcFare()">
+            <option value="Palakkad" selected>🏙️ Palakkad</option>
+            <option value="Ottappalam">🏙️ Ottappalam</option>
+            <option value="Shoranur">🏙️ Shoranur</option>
+          </select>
+        </div>
+        <div class="swap-row"><button class="swap-btn" onclick="swapCities()">⇅ Swap Cities</button></div>
+        <div class="form-field"><label for="to-city">To</label>
+          <select id="to-city" onchange="calcFare()">
+            <option value="Thrissur" selected>🏙️ Thrissur</option>
+            <option value="Shoranur">🏙️ Shoranur</option>
+            <option value="Ottappalam">🏙️ Ottappalam</option>
+            <option value="Palakkad">🏙️ Palakkad</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h3">🎫 Ticket Details</div>
+        <div class="fare-row">
+          <div><div class="fare-lbl">Base Fare</div><div class="fare-big">₹<span id="fare-val">25</span></div></div>
+          <div>
+            <div class="fare-lbl">Passengers</div>
+            <div class="qty-ctrl">
+              <button class="qty-btn" onclick="changeQty(-1)">−</button>
+              <span class="qty-val" id="qty">1</span>
+              <button class="qty-btn" onclick="changeQty(1)">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="total-bar"><span>Total Payable</span><span class="total-val">₹<span id="total-val">25</span></span></div>
+      </div>
+
+      <div class="card" id="pay-card">
+        <div class="card-h3">💳 Payment</div>
+        <div class="pay-methods">
+          <div class="pay-method active" onclick="selectPay(this)">📱 UPI</div>
+          <div class="pay-method" onclick="selectPay(this)">💳 Card</div>
+          <div class="pay-method" onclick="selectPay(this)">💵 Cash</div>
+        </div>
+        <button class="btn btn-primary btn-full" onclick="pay()">⚡ Pay & Book Ticket</button>
+      </div>
+
+      <div class="card qr-result" id="qr-result" style="display:none">
+        <div class="qr-success">✅</div>
+        <div class="qr-title">Ticket Booked!</div>
+        <div class="qr-id" id="qr-id">—</div>
+        <canvas id="qr-canvas" width="160" height="160" aria-label="Ticket QR code"></canvas>
+        <div class="qr-meta" id="qr-meta"></div>
+        <button class="btn btn-ghost btn-full mt-10" onclick="resetTicket()">← Book Another</button>
+      </div>
+    </div>
+
+    <div id="panel-mine" style="display:none">
+      <div id="my-tickets-list">
+        <div class="empty">
+          <div class="empty-icon">🎫</div>
+          <div class="empty-text">No tickets yet.<br>Book your first ride!</div>
+          <button class="btn btn-primary" onclick="switchTab('book')">Book Now</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- PROFILE -->
+  <main id="screen-profile" class="screen" aria-label="Profile">
+    <div class="profile-hero">
+      <div class="avatar">D</div>
+      <div class="profile-name">Demo User</div>
+      <div class="profile-id">ID: USR-20470</div>
+      <div class="pass-chip">✓ Monthly Pass Active</div>
+    </div>
+
+    <div class="green-card">
+      <div>
+        <div class="fare-lbl">🌿 Green Travel Score</div>
+        <div class="green-score">2,140</div>
+        <div class="fare-lbl">CO₂ saved vs driving</div>
+      </div>
+      <div class="green-ring">
+        <svg viewBox="0 0 80 80" width="70" height="70">
+          <circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+          <circle cx="40" cy="40" r="34" fill="none" stroke="#34d399" stroke-width="8" stroke-dasharray="213.6" stroke-dashoffset="64" stroke-linecap="round"/>
+        </svg>
+        <div class="ring-pct">70%</div>
+      </div>
+    </div>
+
+    <div class="p-stats">
+      <div class="p-stat"><span class="p-num" id="total-trips">14</span><span class="p-lbl">Trips</span></div>
+      <div class="p-stat"><span class="p-num">₹320</span><span class="p-lbl">Saved</span></div>
+      <div class="p-stat"><span class="p-num">4.8</span><span class="p-lbl">Avg Rating</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h3">🎟️ My Pass</div>
+      <div class="pass-detail-row"><span class="pass-dlbl">Type</span><span>Monthly – All Routes</span></div>
+      <div class="pass-detail-row"><span class="pass-dlbl">Valid Until</span><span>30 April 2026</span></div>
+      <div class="pass-detail-row"><span class="pass-dlbl">Remaining Trips</span><span>16 / 30</span></div>
+      <div class="pass-bar-wrap"><div class="pass-bar" style="width:47%"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h3">⚙️ Preferences</div>
+      <div class="pref-row"><span>🔔 Stop Alerts</span><div class="toggle on" id="tog-alerts" onclick="togglePref(this)"></div></div>
+      <div class="pref-row"><span>🗣️ Voice Announcements</span><div class="toggle" id="tog-voice" onclick="togglePref(this)"></div></div>
+      <div class="pref-row"><span>🌙 Dark Mode</span><div class="toggle on" id="tog-dark" onclick="togglePref(this)"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h3">🕐 Recent Trips</div>
+      <div id="recent-trips">
+        <div class="trip-row"><div class="trip-route">Palakkad → Thrissur</div><div class="trip-meta">Bus 47B · ₹25 · Mar 30</div></div>
+        <div class="trip-row"><div class="trip-route">Thrissur → Shoranur</div><div class="trip-meta">Bus 12C · ₹18 · Mar 28</div></div>
+        <div class="trip-row"><div class="trip-route">Palakkad → Ottappalam</div><div class="trip-meta">Bus 88A · ₹15 · Mar 25</div></div>
+      </div>
+    </div>
+    <div style="height:10px"></div>
+  </main>
+
+</div><!-- /screens-wrap -->
+
+<!-- BOTTOM NAV -->
+<nav class="bottom-nav" aria-label="App navigation">
+  <button class="nav-btn active" id="nav-home" onclick="showScreen('home')"><span class="nav-icon">🏠</span><span class="nav-lbl">Home</span></button>
+  <button class="nav-btn" id="nav-track" onclick="showScreen('track')"><span class="nav-icon">📍</span><span class="nav-lbl">Track</span></button>
+  <button class="nav-btn" id="nav-ticket" onclick="showScreen('ticket')"><span class="nav-icon">🎫</span><span class="nav-lbl">Ticket</span></button>
+  <button class="nav-btn" id="nav-profile" onclick="showScreen('profile')"><span class="nav-icon">👤</span><span class="nav-lbl">Profile</span></button>
+</nav>
+
+<!-- SOS OVERLAY -->
+<div class="sos-overlay" id="sos-overlay" style="display:none" role="alertdialog" aria-modal="true">
+  <div class="sos-modal">
+    <div class="sos-pulse"></div>
+    <div class="sos-emoji">🚨</div>
+    <h2>SOS Alert Sent!</h2>
+    <p>Emergency services and your contact have been notified with your live location.</p>
+    <div class="sos-info"><div>📍 Location being shared</div><div>📞 Emergency: 112</div></div>
+    <button class="btn btn-ghost btn-full" onclick="dismissSOS()">✓ I'm Safe – Cancel</button>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ─── DATA ───────────────────────────────────────────────
+const STOPS_47B = [
+  { name:"Palakkad BS",   lat:10.7867, lng:76.6548 },
+  { name:"Ottappalam",    lat:10.7693, lng:76.3790 },
+  { name:"Shoranur",      lat:10.7676, lng:76.2731 },
+  { name:"Pattambi",      lat:10.8020, lng:76.1900 },
+  { name:"Perinthalmanna",lat:10.9745, lng:76.2290 },
+  { name:"Thrissur KSRTC",lat:10.5276, lng:76.2144 }
+];
+const FARES = { Palakkad:{Thrissur:25,Shoranur:18,Ottappalam:12,Palakkad:0}, Ottappalam:{Thrissur:15,Shoranur:8,Palakkad:12}, Shoranur:{Thrissur:10,Palakkad:18,Ottappalam:8} };
+let myTickets = [];
+let qty = 1, fare = 25;
+let busStopIdx = 0, busProgress = 0;
+let map, busMarker, routeLine;
+let mapReady = false;
+let trialsCount = parseInt(localStorage.getItem('trips') || '14');
+
+// ─── CLOCK ──────────────────────────────────────────────
+function updateClock(){
+  const n=new Date();
+  document.getElementById('clock').textContent=
+    n.getHours().toString().padStart(2,'0')+':'+n.getMinutes().toString().padStart(2,'0');
+}
+setInterval(updateClock,1000); updateClock();
+
+// ─── STOP TRACK (HOME) ──────────────────────────────────
+function renderStops(){
+  const wrap=document.getElementById('stop-track'); wrap.innerHTML='';
+  STOPS_47B.forEach((s,i)=>{
+    const node=document.createElement('div'); node.className='stop-node';
+    if(i<busStopIdx) node.classList.add('done');
+    if(i===busStopIdx) node.classList.add('current');
+    node.innerHTML=`<div class="stop-node-circle">${i+1}</div><div class="stop-node-name">${s.name}</div>`;
+    wrap.appendChild(node);
+    if(i<STOPS_47B.length-1){
+      const line=document.createElement('div'); line.className='stop-line'+(i<busStopIdx?' done':'');
+      wrap.appendChild(line);
+    }
+  });
+}
+renderStops();
+
+// ─── MAP (LEAFLET) ──────────────────────────────────────
+function initMap(){
+  const center=[STOPS_47B[busStopIdx].lat, STOPS_47B[busStopIdx].lng];
+  map=L.map('map',{zoomControl:false,attributionControl:false}).setView(center,10);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:18}).addTo(map);
+  const coords=STOPS_47B.map(s=>[s.lat,s.lng]);
+  routeLine=L.polyline(coords,{color:'#6c63ff',weight:4,opacity:.7,dashArray:'8 4'}).addTo(map);
+  STOPS_47B.forEach((s,i)=>{
+    L.circleMarker([s.lat,s.lng],{radius:6,color:'#00d4ff',fillColor:'#00d4ff',fillOpacity:1,weight:2})
+      .addTo(map).bindPopup(`<b>${s.name}</b><br>Stop ${i+1}`);
+  });
+  const busIcon=L.divIcon({html:'<div style="font-size:28px;filter:drop-shadow(0 0 8px #6c63ff)">🚌</div>',className:'',iconSize:[30,30],iconAnchor:[15,15]});
+  busMarker=L.marker([center[0],center[1]],{icon:busIcon}).addTo(map);
+  // Map click → place custom stop
+  map.on('click', e => { if(addMode) placeCustomStop(e.latlng); });
+  mapReady=true;
+  loadSavedStops();
+}
+
+function moveBus(){
+  if(!mapReady)return;
+  busProgress+=0.12;
+  if(busProgress>=1){
+    busProgress=0;
+    if(busStopIdx<STOPS_47B.length-2) busStopIdx++;
+    else busStopIdx=0;
+  }
+  const s=STOPS_47B[busStopIdx], e=STOPS_47B[Math.min(busStopIdx+1,STOPS_47B.length-1)];
+  const lat=s.lat+(e.lat-s.lat)*busProgress;
+  const lng=s.lng+(e.lng-s.lng)*busProgress;
+  busMarker.setLatLng([lat,lng]);
+  map.panTo([lat,lng],{animate:true,duration:.5});
+  const nextStop=STOPS_47B[Math.min(busStopIdx+1,STOPS_47B.length-1)].name;
+  const speed=Math.floor(28+Math.random()*24);
+  const eta=Math.floor((1-busProgress)*8)+1;
+  document.getElementById('t-speed').textContent=speed;
+  document.getElementById('t-next').textContent=nextStop;
+  document.getElementById('t-eta').textContent=eta;
+  document.getElementById('h-eta').textContent=eta;
+  document.getElementById('h-stops').textContent=STOPS_47B.length-1-busStopIdx;
+  renderStops();
+  showToast('📡 Bus position updated');
+}
+
+// ─── SCREEN NAVIGATION ──────────────────────────────────
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('screen-'+id).classList.add('active');
+  document.getElementById('nav-'+id).classList.add('active');
+  if(id==='track'){
+    if(!mapReady){ initMap(); }
+    else{
+      setTimeout(()=>{ map.invalidateSize(); map.panTo(busMarker.getLatLng()); },300);
+    }
+  }
+}
+
+// ─── TICKET ─────────────────────────────────────────────
+function calcFare(){
+  const f=document.getElementById('from-city').value;
+  const t=document.getElementById('to-city').value;
+  fare=(FARES[f]&&FARES[f][t])||25;
+  document.getElementById('fare-val').textContent=fare;
+  document.getElementById('total-val').textContent=fare*qty;
+}
+function changeQty(d){
+  qty=Math.max(1,Math.min(10,qty+d));
+  document.getElementById('qty').textContent=qty;
+  document.getElementById('total-val').textContent=fare*qty;
+}
+function swapCities(){
+  const f=document.getElementById('from-city'),t=document.getElementById('to-city');
+  [f.value,t.value]=[t.value,f.value]; calcFare();
+}
+function selectPay(el){ document.querySelectorAll('.pay-method').forEach(m=>m.classList.remove('active')); el.classList.add('active'); }
+function pay(){
+  const f=document.getElementById('from-city').value;
+  const t=document.getElementById('to-city').value;
+  const total=fare*qty;
+  const id='TKT-'+Date.now();
+  document.getElementById('pay-card').style.display='none';
+  document.getElementById('qr-result').style.display='block';
+  document.getElementById('qr-id').textContent=id;
+  document.getElementById('qr-meta').innerHTML=`${f} → ${t}<br>${qty} passenger(s) · ₹${total}<br>${new Date().toLocaleString('en-IN')}`;
+  drawQR(id);
+  myTickets.unshift({id,from:f,to:t,fare:total,qty,date:new Date().toLocaleDateString('en-IN')});
+  trialsCount++; localStorage.setItem('trips',trialsCount);
+  document.getElementById('total-trips').textContent=trialsCount;
+  showToast('🎫 Ticket booked successfully!');
+}
+function resetTicket(){
+  document.getElementById('pay-card').style.display='block';
+  document.getElementById('qr-result').style.display='none';
+}
+function switchTab(t){
+  document.getElementById('panel-book').style.display=t==='book'?'block':'none';
+  document.getElementById('panel-mine').style.display=t==='mine'?'block':'none';
+  document.getElementById('tab-book').classList.toggle('active',t==='book');
+  document.getElementById('tab-mine').classList.toggle('active',t==='mine');
+  if(t==='mine') renderMyTickets();
+}
+function renderMyTickets(){
+  const wrap=document.getElementById('my-tickets-list');
+  if(!myTickets.length){ wrap.innerHTML='<div class="empty"><div class="empty-icon">🎫</div><div class="empty-text">No tickets yet.<br>Book your first ride!</div><button class="btn btn-primary" onclick="switchTab(\'book\')">Book Now</button></div>'; return; }
+  wrap.innerHTML=myTickets.map(tk=>`
+    <div class="ticket-card">
+      <div class="tkt-route">${tk.from} → ${tk.to}</div>
+      <div class="tkt-meta">${tk.qty} passenger(s) · ₹${tk.fare} · ${tk.date}</div>
+      <div class="tkt-meta" style="font-size:.65rem;margin-top:2px">${tk.id}</div>
+      <span class="tkt-badge">✓ Valid</span>
+    </div>`).join('');
+}
+
+// ─── SIMPLE QR DRAW ─────────────────────────────────────
+function drawQR(data){
+  const canvas=document.getElementById('qr-canvas'), ctx=canvas.getContext('2d');
+  const size=160, cell=6, cols=Math.floor(size/cell);
+  ctx.fillStyle='#fff'; ctx.fillRect(0,0,size,size);
+  ctx.fillStyle='#1a1a2e';
+  let hash=0; for(let i=0;i<data.length;i++) hash=((hash<<5)-hash+data.charCodeAt(i))|0;
+  for(let r=0;r<cols;r++) for(let c=0;c<cols;c++){
+    const v=Math.sin(hash+r*7+c*13)*10000; if(v-Math.floor(v)>0.42) ctx.fillRect(c*cell,r*cell,cell,cell);
+  }
+  // Finder patterns
+  [[0,0],[0,cols-7],[cols-7,0]].forEach(([r,c])=>{
+    ctx.strokeStyle='#fff'; ctx.fillStyle='#1a1a2e';
+    ctx.fillRect(c*cell,r*cell,7*cell,7*cell);
+    ctx.fillStyle='#fff'; ctx.fillRect((c+1)*cell,(r+1)*cell,5*cell,5*cell);
+    ctx.fillStyle='#1a1a2e'; ctx.fillRect((c+2)*cell,(r+2)*cell,3*cell,3*cell);
+  });
+}
+
+// ─── PREFERENCES ────────────────────────────────────────
+function togglePref(el){ el.classList.toggle('on'); }
+
+// ─── SOS ────────────────────────────────────────────────
+function showSOS(){ document.getElementById('sos-overlay').style.display='flex'; }
+function dismissSOS(){ document.getElementById('sos-overlay').style.display='none'; showToast('✅ SOS cancelled – Stay safe!'); }
+
+// ─── TOAST ──────────────────────────────────────────────
+function showToast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2800);
+}
+
+// ─── CUSTOM STOP MANAGER ────────────────────────────────
+let customStops = JSON.parse(localStorage.getItem('smartbus_stops') || '[]');
+let customMarkers = [];
+let addMode = false;
+
+function enableAddMode(){
+  if(!mapReady){ showToast('⚠️ Open Track tab first'); return; }
+  addMode = true;
+  document.getElementById('add-mode-hint').style.display = 'block';
+  document.getElementById('add-stop-btn').textContent = '✕ Cancel';
+  document.getElementById('add-stop-btn').onclick = cancelAddMode;
+  map.getContainer().style.cursor = 'crosshair';
+}
+
+function cancelAddMode(){
+  addMode = false;
+  document.getElementById('add-mode-hint').style.display = 'none';
+  document.getElementById('add-stop-btn').textContent = '➕ Add';
+  document.getElementById('add-stop-btn').onclick = enableAddMode;
+  map.getContainer().style.cursor = '';
+}
+
+function placeCustomStop(latlng){
+  if(!addMode) return;
+  const name = document.getElementById('stop-name-input').value.trim() || 'Custom Stop';
+  const stop = { name, lat: latlng.lat, lng: latlng.lng };
+  customStops.push(stop);
+  addCustomMarker(stop, customStops.length - 1);
+  document.getElementById('stop-name-input').value = '';
+  cancelAddMode();
+  renderCustomStopList();
+  showToast('📍 Stop added: ' + name);
+}
+
+function addCustomMarker(stop, idx){
+  const icon = L.divIcon({
+    html: `<div style="background:var(--orange,#fb923c);color:#fff;font-size:.6rem;font-weight:700;padding:3px 7px;border-radius:8px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4)">${stop.name}</div>`,
+    className: '', iconAnchor: [0, 10]
+  });
+  const m = L.marker([stop.lat, stop.lng], { icon, draggable: true }).addTo(map);
+  m.stopIdx = idx;
+  m.on('click', () => promptEditStop(m));
+  m.on('dragend', () => {
+    const p = m.getLatLng();
+    customStops[m.stopIdx].lat = p.lat;
+    customStops[m.stopIdx].lng = p.lng;
+    renderCustomStopList();
+  });
+  customMarkers.push(m);
+}
+
+function promptEditStop(marker){
+  const stop = customStops[marker.stopIdx];
+  const action = confirm(`Stop: "${stop.name}"\n\nClick OK to rename, Cancel to delete.`);
+  if(action){
+    const newName = prompt('New stop name:', stop.name);
+    if(newName){ stop.name = newName; marker.setIcon(L.divIcon({ html: `<div style="background:var(--orange,#fb923c);color:#fff;font-size:.6rem;font-weight:700;padding:3px 7px;border-radius:8px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4)">${newName}</div>`, className:'', iconAnchor:[0,10] })); }
+  } else {
+    deleteCustomStop(marker.stopIdx);
+  }
+  renderCustomStopList();
+}
+
+function deleteCustomStop(idx){
+  customStops.splice(idx, 1);
+  customMarkers.forEach(m => map.removeLayer(m));
+  customMarkers = [];
+  customStops.forEach((s,i) => addCustomMarker(s, i));
+  renderCustomStopList();
+  showToast('🗑️ Stop removed');
+}
+
+function saveCustomStops(){
+  localStorage.setItem('smartbus_stops', JSON.stringify(customStops));
+  showToast('💾 Stops saved (' + customStops.length + ')');
+}
+
+function renderCustomStopList(){
+  const list = document.getElementById('custom-stop-list');
+  if(!list) return;
+  if(!customStops.length){ list.innerHTML = '<div style="color:var(--muted);font-size:.72rem;padding:6px 0">No custom stops yet. Add one above.</div>'; return; }
+  list.innerHTML = customStops.map((s,i) => `
+    <div class="cstop-row">
+      <span class="cstop-name">${i+1}. ${s.name}</span>
+      <span class="cstop-coords">${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}</span>
+      <div class="cstop-btns">
+        <button class="cstop-btn" onclick="focusStop(${i})" title="Focus">🎯</button>
+        <button class="cstop-btn del" onclick="deleteCustomStop(${i})" title="Delete">✕</button>
+      </div>
+    </div>`).join('');
+}
+
+function focusStop(idx){ if(mapReady) map.setView([customStops[idx].lat, customStops[idx].lng], 14, {animate:true}); }
+
+function loadSavedStops(){
+  customStops.forEach((s,i) => addCustomMarker(s, i));
+  renderCustomStopList();
+}
+
+// ─── AUTO SIMULATION (like Google Maps setInterval pattern) ────────────
+let autoMoving = true;
+let autoInterval = null;
+
+function startAutoMove(){
+  autoInterval = setInterval(()=>{
+    if(!mapReady) return;
+    busProgress += 0.08;
+    if(busProgress >= 1){
+      busProgress = 0;
+      const prevIdx = busStopIdx;
+      if(busStopIdx < STOPS_47B.length - 2) busStopIdx++;
+      else busStopIdx = 0;
+      const arrivedStop = STOPS_47B[busStopIdx].name;
+      showToast('🚏 Arrived: ' + arrivedStop);
+    }
+    const s = STOPS_47B[busStopIdx];
+    const e = STOPS_47B[Math.min(busStopIdx+1, STOPS_47B.length-1)];
+    const lat = s.lat + (e.lat - s.lat) * busProgress;
+    const lng = s.lng + (e.lng - s.lng) * busProgress;
+    busMarker.setLatLng([lat, lng]);
+    map.panTo([lat, lng], {animate:true, duration:0.8});
+    const nextStop = e.name;
+    const speed = Math.floor(28 + Math.random()*24);
+    const eta = Math.max(1, Math.round((1 - busProgress) * 8));
+    document.getElementById('t-speed').textContent = speed;
+    document.getElementById('t-next').textContent = nextStop;
+    document.getElementById('t-eta').textContent = eta;
+    document.getElementById('h-eta').textContent = eta;
+    document.getElementById('h-stops').textContent = STOPS_47B.length - 1 - busStopIdx;
+    renderStops();
+  }, 3000);
+}
+
+function toggleAutoMove(){
+  const btn = document.getElementById('auto-btn');
+  if(autoMoving){
+    clearInterval(autoInterval); autoInterval = null;
+    autoMoving = false;
+    btn.textContent = '▶ Resume Auto';
+    showToast('⏸ Auto-tracking paused');
+  } else {
+    startAutoMove();
+    autoMoving = true;
+    btn.textContent = '⏸ Pause Auto';
+    showToast('▶ Auto-tracking resumed');
+  }
+}
+
+// Manual single-step override
+function moveBus(){
+  if(!mapReady) return;
+  busProgress += 0.12;
+  if(busProgress >= 1){
+    busProgress = 0;
+    if(busStopIdx < STOPS_47B.length - 2) busStopIdx++;
+    else busStopIdx = 0;
+    showToast('🚏 Arrived: ' + STOPS_47B[busStopIdx].name);
+  }
+  const s = STOPS_47B[busStopIdx];
+  const e = STOPS_47B[Math.min(busStopIdx+1, STOPS_47B.length-1)];
+  const lat = s.lat + (e.lat - s.lat) * busProgress;
+  const lng = s.lng + (e.lng - s.lng) * busProgress;
+  busMarker.setLatLng([lat, lng]);
+  map.panTo([lat, lng], {animate:true, duration:0.5});
+  document.getElementById('t-next').textContent = e.name;
+  document.getElementById('t-speed').textContent = Math.floor(28 + Math.random()*24);
+  document.getElementById('t-eta').textContent = Math.max(1, Math.round((1-busProgress)*8));
+  renderStops();
+}
+
+// Auto-start when track screen is first opened
+const _origShowScreen = showScreen;
+function showScreen(id){
+  _origShowScreen(id);
+  if(id === 'track' && mapReady && !autoInterval && autoMoving) startAutoMove();
+}
+</script>
+</body>
+</html>
